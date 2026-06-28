@@ -1,0 +1,1196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>视频上传系统</title>
+    <script>
+        // 动态加载脚本函数
+        function loadScript(url, fallbackUrl) {
+            return new Promise(function(resolve, reject) {
+                var script = document.createElement('script');
+                script.src = url;
+                script.onload = resolve;
+                script.onerror = function() {
+                    if (fallbackUrl) {
+                        console.warn('主CDN失败:', url, '尝试备用CDN:', fallbackUrl);
+                        var fallback = document.createElement('script');
+                        fallback.src = fallbackUrl;
+                        fallback.onload = resolve;
+                        fallback.onerror = reject;
+                        document.head.appendChild(fallback);
+                    } else {
+                        reject(new Error('脚本加载失败: ' + url));
+                    }
+                };
+                document.head.appendChild(script);
+            });
+        }
+        
+        // 验证 SparkMD5 是否加载成功
+        window.addEventListener('load', function() {
+            setTimeout(function() {
+                if (typeof SparkMD5 === 'undefined') {
+                    console.error('❌ SparkMD5 未定义,请检查网络连接');
+                    alert('页面初始化失败,请刷新页面或检查网络连接');
+                } else {
+                    console.log('✅ SparkMD5 加载成功');
+                }
+            }, 100);
+        });
+    </script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script>
+        // 动态加载 SparkMD5
+        loadScript(
+            'https://cdn.jsdelivr.net/npm/spark-md5@3.0.2/dist/spark-md5.min.js',
+            'https://cdnjs.cloudflare.com/ajax/libs/spark-md5/3.0.2/spark-md5.min.js'
+        ).then(function() {
+            console.log('✅ SparkMD5 加载完成');
+        }).catch(function(err) {
+            console.error('❌ SparkMD5 加载失败:', err);
+            alert('SparkMD5 库加载失败,请检查网络连接后刷新页面');
+        });
+    </script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 40px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 32px;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            font-size: 14px;
+            opacity: 0.9;
+        }
+
+        .content {
+            padding: 40px;
+        }
+
+        /* 标签页样式 */
+        .tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 30px;
+            border-bottom: 2px solid #e5e7eb;
+        }
+
+        .tab {
+            padding: 12px 24px;
+            cursor: pointer;
+            border: none;
+            background: none;
+            font-size: 16px;
+            font-weight: 600;
+            color: #6b7280;
+            border-bottom: 3px solid transparent;
+            transition: all 0.3s;
+        }
+
+        .tab:hover {
+            color: #667eea;
+        }
+
+        .tab.active {
+            color: #667eea;
+            border-bottom-color: #667eea;
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        /* 上传区域样式 */
+        .upload-area {
+            border: 3px dashed #d1d5db;
+            border-radius: 12px;
+            padding: 60px 40px;
+            text-align: center;
+            transition: all 0.3s;
+            cursor: pointer;
+            background: #f9fafb;
+        }
+
+        .upload-area:hover {
+            border-color: #667eea;
+            background: #f0f2ff;
+        }
+
+        .upload-area.dragover {
+            border-color: #667eea;
+            background: #e8ebff;
+            transform: scale(1.02);
+        }
+
+        .upload-icon {
+            font-size: 64px;
+            margin-bottom: 20px;
+        }
+
+        .upload-text {
+            font-size: 18px;
+            color: #374151;
+            margin-bottom: 10px;
+        }
+
+        .upload-hint {
+            font-size: 14px;
+            color: #6b7280;
+        }
+
+        .file-input {
+            display: none;
+        }
+
+        .file-info {
+            margin-top: 30px;
+            padding: 20px;
+            background: #f9fafb;
+            border-radius: 8px;
+            border-left: 4px solid #667eea;
+        }
+
+        .file-info-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid #e5e7eb;
+        }
+
+        .file-info-item:last-child {
+            border-bottom: none;
+        }
+
+        .file-info-label {
+            font-weight: 600;
+            color: #374151;
+        }
+
+        .file-info-value {
+            color: #6b7280;
+        }
+
+        .progress-section {
+            margin-top: 30px;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 30px;
+            background: #e5e7eb;
+            border-radius: 15px;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+            transition: width 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: 600;
+            font-size: 14px;
+        }
+
+        .progress-text {
+            text-align: center;
+            margin-top: 10px;
+            color: #374151;
+            font-size: 14px;
+        }
+
+        .status-message {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 8px;
+            text-align: center;
+            font-weight: 500;
+        }
+
+        .status-success {
+            background: #d1fae5;
+            color: #065f46;
+            border: 1px solid #10b981;
+        }
+
+        .status-error {
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #ef4444;
+        }
+
+        .status-info {
+            background: #dbeafe;
+            color: #1e40af;
+            border: 1px solid #3b82f6;
+        }
+
+        .btn {
+            padding: 12px 30px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            margin: 10px 5px;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.3);
+        }
+
+        .btn-secondary {
+            background: #f3f4f6;
+            color: #374151;
+        }
+
+        .btn-secondary:hover {
+            background: #e5e7eb;
+        }
+
+        .btn-danger {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+
+        .btn-danger:hover {
+            background: #fecaca;
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        /* 视频列表样式 */
+        .video-list {
+            margin-top: 20px;
+        }
+
+        .video-table {
+            width: 100%;
+            border-collapse: collapse;
+            background: white;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+        }
+
+        .video-table th {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 15px;
+            text-align: left;
+            font-weight: 600;
+        }
+
+        .video-table td {
+            padding: 12px 15px;
+            border-bottom: 1px solid #e5e7eb;
+        }
+
+        .video-table tr:hover {
+            background: #f9fafb;
+        }
+
+        .video-table tr:last-child td {
+            border-bottom: none;
+        }
+
+        .status-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .status-0 {
+            background: #fef3c7;
+            color: #92400e;
+        }
+
+        .status-1 {
+            background: #dbeafe;
+            color: #1e40af;
+        }
+
+        .status-2 {
+            background: #d1fae5;
+            color: #065f46;
+        }
+
+        .status-3 {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+
+        .status-4 {
+            background: #f3f4f6;
+            color: #6b7280;
+        }
+
+        .pagination {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+            margin-top: 20px;
+        }
+
+        .page-btn {
+            padding: 8px 16px;
+            border: 1px solid #d1d5db;
+            background: white;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .page-btn:hover:not(:disabled) {
+            background: #f3f4f6;
+            border-color: #667eea;
+        }
+
+        .page-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .page-info {
+            color: #6b7280;
+            font-size: 14px;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #6b7280;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: #9ca3af;
+        }
+
+        .empty-state-icon {
+            font-size: 64px;
+            margin-bottom: 20px;
+        }
+
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+
+        .modal {
+            background: white;
+            border-radius: 12px;
+            padding: 30px;
+            max-width: 600px;
+            width: 90%;
+            max-height: 80vh;
+            overflow-y: auto;
+        }
+
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 2px solid #e5e7eb;
+        }
+
+        .modal-title {
+            font-size: 20px;
+            font-weight: 600;
+            color: #374151;
+        }
+
+        .modal-close {
+            background: none;
+            border: none;
+            font-size: 24px;
+            cursor: pointer;
+            color: #6b7280;
+        }
+
+        .detail-row {
+            display: flex;
+            padding: 10px 0;
+            border-bottom: 1px solid #f3f4f6;
+        }
+
+        .detail-label {
+            font-weight: 600;
+            color: #6b7280;
+            width: 120px;
+        }
+
+        .detail-value {
+            color: #374151;
+            flex: 1;
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="container">
+            <div class="header">
+                <h1>🎬 视频上传系统</h1>
+                <p>支持秒传、断点续传、分片上传</p>
+            </div>
+
+            <div class="content">
+                <!-- 标签页 -->
+                <div class="tabs">
+                    <button class="tab active" @click="switchTab('upload')">📤 视频上传</button>
+                    <button class="tab" @click="switchTab('list')">📋 视频列表</button>
+                </div>
+
+                <!-- 上传标签页 -->
+                <div class="tab-content" :class="{ active: currentTab === 'upload' }">
+                    <!-- 文件选择区域 -->
+                    <div class="upload-area" 
+                         @click="selectFile"
+                         @dragover.prevent="dragover"
+                         @dragleave.prevent="dragleave"
+                         @drop.prevent="dropFile">
+                        <div class="upload-icon">📁</div>
+                        <div class="upload-text">点击或拖拽选择视频文件</div>
+                        <div class="upload-hint">支持 MP4, AVI, MOV, MKV 等格式</div>
+                    </div>
+                    <input type="file" ref="fileInput" class="file-input" @change="handleFileSelect" accept="video/*">
+
+                    <!-- 文件信息 -->
+                    <div v-if="file" class="file-info">
+                        <div class="file-info-item">
+                            <span class="file-info-label">文件名:</span>
+                            <span class="file-info-value">{{ file.name }}</span>
+                        </div>
+                        <div class="file-info-item">
+                            <span class="file-info-label">文件大小:</span>
+                            <span class="file-info-value">{{ formatFileSize(file.size) }}</span>
+                        </div>
+                        <div class="file-info-item">
+                            <span class="file-info-label">文件MD5:</span>
+                            <span class="file-info-value">{{ md5 || '计算中...' }}</span>
+                        </div>
+                    </div>
+
+                    <!-- 进度条 -->
+                    <div v-if="uploadProgress > 0 && uploadProgress < 100" class="progress-section">
+                        <div class="progress-bar">
+                            <div class="progress-fill" :style="{ width: uploadProgress + '%' }">
+                                {{ uploadProgress }}%
+                            </div>
+                        </div>
+                        <div class="progress-text">
+                            已上传 {{ uploadedChunks }}/{{ totalChunks }} 个分片
+                        </div>
+                    </div>
+
+                    <!-- 状态消息 -->
+                    <div v-if="statusMessage" :class="'status-message status-' + statusType">
+                        {{ statusMessage }}
+                    </div>
+
+                    <!-- 操作按钮 -->
+                    <div v-if="file && !isQuickUpload" style="text-align: center; margin-top: 30px;">
+                        <button class="btn btn-primary" @click="startUpload" :disabled="uploading">
+                            {{ uploading ? '上传中...' : '开始上传' }}
+                        </button>
+                        <button class="btn btn-secondary" @click="resetForm" :disabled="uploading">
+                            重新选择
+                        </button>
+                    </div>
+
+                    <!-- 秒传提示 -->
+                    <div v-if="isQuickUpload" class="status-message status-success">
+                        ✅ 秒传成功! 该文件已存在,无需重复上传
+                    </div>
+                </div>
+
+                <!-- 视频列表标签页 -->
+                <div class="tab-content" :class="{ active: currentTab === 'list' }">
+                    <div style="margin-bottom: 20px;">
+                        <button class="btn btn-primary" @click="loadVideoList">🔄 刷新列表</button>
+                    </div>
+
+                    <!-- 加载状态 -->
+                    <div v-if="loading" class="loading">
+                        加载中...
+                    </div>
+
+                    <!-- 视频列表 -->
+                    <div v-else-if="videoList.length > 0" class="video-list">
+                        <table class="video-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>文件名</th>
+                                    <th>大小</th>
+                                    <th>时长</th>
+                                    <th>状态</th>
+                                    <th>创建时间</th>
+                                    <th>操作</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="video in videoList" :key="video.id">
+                                    <td>{{ video.id }}</td>
+                                    <td>{{ video.originalName }}</td>
+                                    <td>{{ formatFileSize(video.fileSize) }}</td>
+                                    <td>{{ video.duration ? formatDuration(video.duration) : '-' }}</td>
+                                    <td>
+                                        <span class="status-badge" :class="'status-' + video.status">
+                                            {{ getStatusText(video.status) }}
+                                        </span>
+                                    </td>
+                                    <td>{{ formatDate(video.createTime) }}</td>
+                                    <td>
+                                        <button class="btn btn-primary" @click="showDetail(video)" style="padding: 6px 12px; font-size: 14px;">
+                                            详情
+                                        </button>
+                                        <button class="btn btn-danger" @click="deleteVideo(video.id)" style="padding: 6px 12px; font-size: 14px;">
+                                            删除
+                                        </button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+
+                        <!-- 分页 -->
+                        <div class="pagination">
+                            <button class="page-btn" @click="prevPage" :disabled="currentPage === 0">上一页</button>
+                            <span class="page-info">第 {{ currentPage + 1 }} / {{ totalPages }} 页 (共 {{ totalVideos }} 条)</span>
+                            <button class="page-btn" @click="nextPage" :disabled="currentPage >= totalPages - 1">下一页</button>
+                        </div>
+                    </div>
+
+                    <!-- 空状态 -->
+                    <div v-else class="empty-state">
+                        <div class="empty-state-icon">📭</div>
+                        <div>暂无视频数据</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 详情弹窗 -->
+        <div v-if="showModal" class="modal-overlay" @click="closeModal">
+            <div class="modal" @click.stop>
+                <div class="modal-header">
+                    <div class="modal-title">视频详情</div>
+                    <button class="modal-close" @click="closeModal">×</button>
+                </div>
+                <div v-if="selectedVideo">
+                    <div class="detail-row">
+                        <div class="detail-label">ID:</div>
+                        <div class="detail-value">{{ selectedVideo.id }}</div>
+                    </div>
+                    <div class="detail-row">
+                        <div class="detail-label">文件名:</div>
+                        <div class="detail-value">{{ selectedVideo.originalName }}</div>
+                    </div>
+                    <div class="detail-row">
+                        <div class="detail-label">文件大小:</div>
+                        <div class="detail-value">{{ formatFileSize(selectedVideo.fileSize) }}</div>
+                    </div>
+                    <div class="detail-row">
+                        <div class="detail-label">文件MD5:</div>
+                        <div class="detail-value">{{ selectedVideo.md5 }}</div>
+                    </div>
+                    <div class="detail-row">
+                        <div class="detail-label">文件格式:</div>
+                        <div class="detail-value">{{ selectedVideo.format }}</div>
+                    </div>
+                    <div class="detail-row">
+                        <div class="detail-label">视频时长:</div>
+                        <div class="detail-value">{{ selectedVideo.duration ? formatDuration(selectedVideo.duration) : '-' }}</div>
+                    </div>
+                    <div class="detail-row">
+                        <div class="detail-label">分辨率:</div>
+                        <div class="detail-value">{{ selectedVideo.width ? selectedVideo.width + 'x' + selectedVideo.height : '-' }}</div>
+                    </div>
+                    <div class="detail-row">
+                        <div class="detail-label">状态:</div>
+                        <div class="detail-value">
+                            <span class="status-badge" :class="'status-' + selectedVideo.status">
+                                {{ getStatusText(selectedVideo.status) }}
+                            </span>
+                        </div>
+                    </div>
+                    <div class="detail-row">
+                        <div class="detail-label">OSS路径:</div>
+                        <div class="detail-value">{{ selectedVideo.ossUrl }}</div>
+                    </div>
+                    <div class="detail-row">
+                        <div class="detail-label">封面图:</div>
+                        <div class="detail-value">{{ selectedVideo.coverUrl || '-' }}</div>
+                    </div>
+                    <div class="detail-row">
+                        <div class="detail-label">创建时间:</div>
+                        <div class="detail-value">{{ formatDate(selectedVideo.createTime) }}</div>
+                    </div>
+                    <div class="detail-row">
+                        <div class="detail-label">更新时间:</div>
+                        <div class="detail-value">{{ formatDate(selectedVideo.updateTime) }}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp } = Vue;
+
+        createApp({
+            data() {
+                return {
+                    // 标签页
+                    currentTab: 'upload',
+                    
+                    // 上传相关
+                    file: null,
+                    md5: '',
+                    apiBaseUrl: 'http://localhost:8080',
+                    uploadProgress: 0,
+                    uploading: false,
+                    isQuickUpload: false,
+                    statusMessage: '',
+                    statusType: '',
+                    uploadedChunks: 0,
+                    totalChunks: 0,
+                    chunkSize: 2 * 1024 * 1024, // 2MB
+                    
+                    // 视频列表
+                    videoList: [],
+                    loading: false,
+                    currentPage: 0,
+                    pageSize: 10,
+                    totalVideos: 0,
+                    totalPages: 0,
+                    
+                    // 详情弹窗
+                    showModal: false,
+                    selectedVideo: null
+                };
+            },
+            mounted() {
+                // 默认加载视频列表
+                this.loadVideoList();
+            },
+            methods: {
+                // 切换标签页
+                switchTab(tab) {
+                    this.currentTab = tab;
+                    if (tab === 'list') {
+                        this.loadVideoList();
+                    }
+                },
+
+                // 选择文件
+                selectFile() {
+                    if (!this.uploading) {
+                        this.$refs.fileInput.click();
+                    }
+                },
+
+                // 处理文件选择
+                handleFileSelect(e) {
+                    const file = e.target.files[0];
+                    if (file) {
+                        this.processFile(file);
+                    }
+                },
+
+                // 拖拽处理
+                dragover(e) {
+                    if (!this.uploading) {
+                        e.currentTarget.classList.add('dragover');
+                    }
+                },
+
+                dragleave(e) {
+                    e.currentTarget.classList.remove('dragover');
+                },
+
+                dropFile(e) {
+                    e.currentTarget.classList.remove('dragover');
+                    const file = e.dataTransfer.files[0];
+                    if (file && file.type.startsWith('video/')) {
+                        this.processFile(file);
+                    } else {
+                        this.showStatus('请选择视频文件', 'error');
+                    }
+                },
+
+                // 处理文件
+                async processFile(file) {
+                    this.file = file;
+                    this.uploadProgress = 0;
+                    this.isQuickUpload = false;
+                    this.statusMessage = '';
+                    
+                    // 计算MD5
+                    await this.calculateMD5(file);
+                    this.showStatus('MD5计算完成', 'success');
+                },
+
+                // 计算MD5
+                calculateMD5(file) {
+                    return new Promise((resolve) => {
+                        const spark = new SparkMD5.ArrayBuffer();
+                        const fileReader = new FileReader();
+                        const chunkSize = this.chunkSize;
+                        let currentChunk = 0;
+                        const chunks = Math.ceil(file.size / chunkSize);
+
+                        const loadNext = () => {
+                            const start = currentChunk * chunkSize;
+                            const end = Math.min(start + chunkSize, file.size);
+                            fileReader.readAsArrayBuffer(file.slice(start, end));
+                        };
+
+                        fileReader.onload = (e) => {
+                            spark.append(e.target.result);
+                            currentChunk++;
+                            if (currentChunk < chunks) {
+                                loadNext();
+                            } else {
+                                this.md5 = spark.end();
+                                resolve();
+                            }
+                        };
+
+                        loadNext();
+                    });
+                },
+
+                // 开始上传
+                async startUpload() {
+                    if (!this.file || !this.md5) {
+                        this.showStatus('请先选择文件', 'error');
+                        return;
+                    }
+
+                    this.uploading = true;
+                    this.uploadProgress = 0;
+
+                    try {
+                        // 1. 获取上传凭证
+                        await this.getUploadPolicy();
+
+                        if (this.isQuickUpload) {
+                            this.showStatus('秒传成功!', 'success');
+                            return;
+                        }
+
+                        // 2. 查询已上传的分片
+                        const uploadedChunks = await this.getUploadedChunks();
+
+                        // 3. 上传分片
+                        await this.uploadChunks(uploadedChunks);
+
+                        // 4. 完成上传
+                        await this.completeUpload();
+
+                        this.showStatus('上传成功!', 'success');
+                        
+                        // 刷新视频列表
+                        this.loadVideoList();
+                    } catch (error) {
+                        console.error('上传失败:', error);
+                        this.showStatus('上传失败: ' + error.message, 'error');
+                    } finally {
+                        this.uploading = false;
+                    }
+                },
+
+                // 获取上传凭证
+                async getUploadPolicy() {
+                    const response = await fetch(`${this.apiBaseUrl}/api/video/upload/policy`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            md5: this.md5,
+                            filename: this.file.name,
+                            fileSize: this.file.size,
+                            extension: this.file.name.split('.').pop(),
+                            userId: 1001
+                        })
+                    });
+
+                    const result = await response.json();
+                    
+                    if (result.code !== 200) {
+                        throw new Error(result.message || '获取上传凭证失败');
+                    }
+
+                    if (result.data.isQuickUpload) {
+                        this.isQuickUpload = true;
+                        return;
+                    }
+
+                    this.uploadPolicy = result.data;
+                    
+                    // 计算总分片数: 文件大小 / 分片大小,向上取整
+                    const chunkSize = result.data.chunkSize || (2 * 1024 * 1024); // 默认2MB
+                    this.totalChunks = Math.ceil(this.file.size / chunkSize);
+                    
+                    console.log(`分片信息: 文件大小=${this.file.size}, 分片大小=${chunkSize}, 总分片数=${this.totalChunks}`);
+                },
+
+                // 获取已上传的分片
+                async getUploadedChunks() {
+                    const response = await fetch(`${this.apiBaseUrl}/api/video/upload/chunk/status`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            md5: this.md5,
+                            totalChunks: this.totalChunks
+                        })
+                    });
+
+                    const result = await response.json();
+                    
+                    if (result.code !== 200) {
+                        throw new Error(result.message || '查询分片状态失败');
+                    }
+
+                    return result.data.uploadedChunks || [];
+                },
+
+                // 上传分片
+                async uploadChunks(uploadedChunks) {
+                    for (let i = 0; i < this.totalChunks; i++) {
+                        // 跳过已上传的分片
+                        if (uploadedChunks.includes(i)) {
+                            this.uploadedChunks++;
+                            continue;
+                        }
+
+                        const start = i * this.chunkSize;
+                        const end = Math.min(start + this.chunkSize, this.file.size);
+                        const chunk = this.file.slice(start, end);
+
+                        // 上传到OSS并记录分片状态
+                        await this.uploadChunkToOSS(chunk, i);
+                        
+                        this.uploadedChunks++;
+                        this.uploadProgress = Math.floor((this.uploadedChunks / this.totalChunks) * 100);
+                    }
+                },
+
+                // 上传分片到OSS (真实实现)
+                async uploadChunkToOSS(chunk, index) {
+                    console.log(`📤 开始上传分片 ${index + 1}/${this.totalChunks}`);
+                    
+                    const formData = new FormData();
+                    
+                    // OSS 必需字段 - 直接使用后端返回的 key,不添加 .part 后缀
+                    formData.append('key', this.uploadPolicy.key);
+                    formData.append('policy', this.uploadPolicy.policy);
+                    formData.append('OSSAccessKeyId', this.uploadPolicy.accessKeyId);
+                    formData.append('signature', this.uploadPolicy.signature);
+                    formData.append('success_action_status', '200');
+                    
+                    // 添加文件数据
+                    formData.append('file', chunk);
+
+                    return new Promise((resolve, reject) => {
+                        const xhr = new XMLHttpRequest();
+                        
+                        // OSS Endpoint
+                        const ossUrl = `https://${this.uploadPolicy.bucketName}.${this.uploadPolicy.endpoint}`;
+                        console.log('OSS URL:', ossUrl);
+                        
+                        xhr.open('POST', ossUrl, true);
+                        
+                        xhr.onload = () => {
+                            console.log(`分片 ${index} xhr.onload 触发, status: ${xhr.status}`);
+                            console.log('响应内容:', xhr.responseText);
+                            
+                            if (xhr.status === 200 || xhr.status === 204) {
+                                console.log(`✅ 分片 ${index + 1}/${this.totalChunks} 上传成功`);
+                                
+                                // 通知后端记录分片状态
+                                this.recordChunkStatus(index).then(resolve).catch(reject);
+                            } else {
+                                console.error(`❌ 分片 ${index} 上传失败:`, xhr.status, xhr.statusText);
+                                reject(new Error(`分片上传失败: ${xhr.status}`));
+                            }
+                        };
+                        
+                        xhr.onerror = () => {
+                            console.error(`❌ 分片 ${index} 网络错误`);
+                            reject(new Error('网络错误'));
+                        };
+                        
+                        xhr.ontimeout = () => {
+                            console.error(`❌ 分片 ${index} 请求超时`);
+                            reject(new Error('请求超时'));
+                        };
+                        
+                        console.log(`发送分片 ${index} 请求...`);
+                        xhr.send(formData);
+                    });
+                },
+
+                // 记录分片状态到后端
+                async recordChunkStatus(chunkIndex) {
+                    try {
+                        const response = await fetch(`${this.apiBaseUrl}/api/video/upload/chunk/record`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                md5: this.md5,
+                                chunkIndex: chunkIndex
+                            })
+                        });
+                        
+                        const result = await response.json();
+                        
+                        if (result.code !== 200) {
+                            throw new Error(result.message || '记录分片状态失败');
+                        }
+                        
+                        console.log(`✅ 分片 ${chunkIndex} 状态已记录`);
+                    } catch (error) {
+                        console.error('记录分片状态失败:', error);
+                        throw error;
+                    }
+                },
+
+                // 完成上传
+                async completeUpload() {
+                    console.log('🚀 准备调用完成上传接口...');
+                    console.log('请求参数:', {
+                        md5: this.md5,
+                        filename: this.file.name,
+                        fileSize: this.file.size,
+                        extension: this.file.name.split('.').pop(),
+                        totalChunks: this.totalChunks,
+                        userId: 1001
+                    });
+                    
+                    const response = await fetch(`${this.apiBaseUrl}/api/video/upload/complete`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            md5: this.md5,
+                            filename: this.file.name,
+                            fileSize: this.file.size,
+                            extension: this.file.name.split('.').pop(),
+                            totalChunks: this.totalChunks,
+                            userId: 1001
+                        })
+                    });
+
+                    console.log('完成上传响应状态:', response.status);
+                    const result = await response.json();
+                    console.log('完成上传响应结果:', result);
+                    
+                    if (result.code !== 200) {
+                        throw new Error(result.message || '完成上传失败');
+                    }
+
+                    return result.data;
+                },
+
+                // 加载视频列表
+                async loadVideoList() {
+                    this.loading = true;
+                    try {
+                        const response = await fetch(
+                            `${this.apiBaseUrl}/api/video/list?page=${this.currentPage}&size=${this.pageSize}`
+                        );
+                        const result = await response.json();
+                        
+                        if (result.code === 200) {
+                            this.videoList = result.data.list;
+                            this.totalVideos = result.data.total;
+                            this.totalPages = result.data.totalPages;
+                        }
+                    } catch (error) {
+                        console.error('加载视频列表失败:', error);
+                        this.showStatus('加载视频列表失败', 'error');
+                    } finally {
+                        this.loading = false;
+                    }
+                },
+
+                // 显示详情
+                async showDetail(video) {
+                    try {
+                        const response = await fetch(`${this.apiBaseUrl}/api/video/${video.id}`);
+                        const result = await response.json();
+                        
+                        if (result.code === 200) {
+                            this.selectedVideo = result.data;
+                            this.showModal = true;
+                        }
+                    } catch (error) {
+                        console.error('获取视频详情失败:', error);
+                    }
+                },
+
+                // 关闭弹窗
+                closeModal() {
+                    this.showModal = false;
+                    this.selectedVideo = null;
+                },
+
+                // 删除视频
+                async deleteVideo(id) {
+                    if (!confirm('确定要删除这个视频吗?')) {
+                        return;
+                    }
+
+                    try {
+                        const response = await fetch(`${this.apiBaseUrl}/api/video/${id}`, {
+                            method: 'DELETE'
+                        });
+                        const result = await response.json();
+                        
+                        if (result.code === 200) {
+                            this.showStatus('删除成功', 'success');
+                            this.loadVideoList();
+                        } else {
+                            this.showStatus(result.message || '删除失败', 'error');
+                        }
+                    } catch (error) {
+                        console.error('删除视频失败:', error);
+                        this.showStatus('删除失败', 'error');
+                    }
+                },
+
+                // 上一页
+                prevPage() {
+                    if (this.currentPage > 0) {
+                        this.currentPage--;
+                        this.loadVideoList();
+                    }
+                },
+
+                // 下一页
+                nextPage() {
+                    if (this.currentPage < this.totalPages - 1) {
+                        this.currentPage++;
+                        this.loadVideoList();
+                    }
+                },
+
+                // 格式化文件大小
+                formatFileSize(bytes) {
+                    if (bytes === 0) return '0 B';
+                    const k = 1024;
+                    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+                    const i = Math.floor(Math.log(bytes) / Math.log(k));
+                    return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + ' ' + sizes[i];
+                },
+
+                // 格式化时长
+                formatDuration(seconds) {
+                    const mins = Math.floor(seconds / 60);
+                    const secs = Math.floor(seconds % 60);
+                    return `${mins}:${secs.toString().padStart(2, '0')}`;
+                },
+
+                // 格式化日期
+                formatDate(timestamp) {
+                    if (!timestamp) return '-';
+                    const date = new Date(timestamp);
+                    return date.toLocaleString('zh-CN');
+                },
+
+                // 获取状态文本
+                getStatusText(status) {
+                    const statusMap = {
+                        0: '待处理',
+                        1: '处理中',
+                        2: '已完成',
+                        3: '失败',
+                        4: '已删除'
+                    };
+                    return statusMap[status] || '未知';
+                },
+
+                // 显示状态消息
+                showStatus(message, type) {
+                    this.statusMessage = message;
+                    this.statusType = type;
+                    setTimeout(() => {
+                        this.statusMessage = '';
+                    }, 5000);
+                },
+
+                // 重置表单
+                resetForm() {
+                    this.file = null;
+                    this.md5 = '';
+                    this.uploadProgress = 0;
+                    this.isQuickUpload = false;
+                    this.statusMessage = '';
+                    this.uploadedChunks = 0;
+                    this.totalChunks = 0;
+                }
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
